@@ -56,6 +56,7 @@ main{flex:1;overflow-y:auto;padding-bottom:24px}
 .row .d{font-size:12.5px;color:var(--mute);overflow-wrap:anywhere}
 .row .d.late{color:var(--warn);font-weight:500}
 .done .t{text-decoration:line-through;color:var(--mute)}
+.more.due{color:var(--warn);font-weight:600}
 .more{border:0;background:none;min-width:44px;min-height:44px;color:var(--mute);font-size:13px;font-weight:500;padding:0 6px}
 .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 10px 10px 44px}
 .acts label{font-size:12.5px;color:var(--mute);display:flex;align-items:center;gap:6px}
@@ -129,7 +130,7 @@ nav a[aria-current="page"]{color:var(--accent);font-weight:600;box-shadow:inset 
 
 <section id="view-setup" hidden>
   <form class="form" id="setup">
-    <p class="lab" style="margin:0">Connect this device</p>
+    <p class="lab" style="margin:0">Command center · Volume 1</p>
     <p>Enter the two details from your data sheet's script. They are stored on this device only.</p>
     <label for="cfgUrl">Script address</label>
     <input class="field" id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" autocapitalize="off" spellcheck="false" required>
@@ -165,6 +166,7 @@ const newId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const KINDS=[['meeting','Meetings'],['reply','You owe'],['chase','Waiting on'],['task','To do']];
 const store={get(k){try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
 
+let noteFor=null;const nowHM=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes());};
 let cfg=store.get('cc.cfg'),today=ymd(new Date()),view=today,filter='ALL',openId=null,confirmId=null,showCarried=false,showSomeday=false,loaded=false,deferred=false,lastSync=0;
 const cache=store.get('cc.cache')||{};
 let tasks=(cache.tasks||[]).map(normTask),notes=cache.notes||[];
@@ -203,6 +205,8 @@ function taskRow(t,flag){
   if(bits.length)txt.appendChild(el('div',{cls:'d'+(t.late&&!flag?' late':''),text:bits.join(' · ')}));
   line.appendChild(txt);
   line.appendChild(el('span',{cls:'tag '+t.biz,text:t.biz}));
+  if(t.kind==='meeting'){const has=notes.some(n=>n.date===t.date&&n.who===t.title),due=!has&&(t.date<today||(t.date===today&&String(t.time24||'99')<=nowHM()));
+    line.appendChild(el('button',{cls:'more'+(due?' due':''),text:has?'Noted':(due?'Add note':'Note'),'aria-label':'Add a note for '+(t.title||''),onclick:()=>{noteFor=t.date;$('#noteType').value='Meeting';$('#noteBiz').value=t.biz;$('#noteWho').value=t.title||'';location.hash='#notes';setTimeout(()=>$('#noteBody').focus(),50);}}));}
   line.appendChild(el('button',{cls:'more','aria-expanded':String(openId===t.id),'aria-label':'Move or delete: '+(t.title||''),text:'Move',onclick:()=>{openId=openId===t.id?null:t.id;confirmId=null;render(true);}}));
   row.appendChild(line);
   if(openId===t.id){
@@ -226,7 +230,8 @@ function renderHead(){
   $('#title').textContent=isToday?'Today':nice(view,{weekday:'long'});
   $('#jump').hidden=isToday;
   const day=tasks.filter(t=>t.date===view&&bizOK(t)),open=day.filter(t=>!t.done).length;
-  $('#sub').textContent=nice(view,{weekday:'short',month:'long',day:'numeric'})+(loaded?' · '+open+' open · '+(day.length-open)+' done':'');
+  const owed=day.filter(t=>t.kind==='meeting'&&(t.date<today||(t.date===today&&String(t.time24||'99')<=nowHM()))&&!notes.some(n=>n.date===t.date&&n.who===t.title)).length;
+  $('#sub').textContent=nice(view,{weekday:'short',month:'long',day:'numeric'})+(loaded?' · '+open+' open · '+(day.length-open)+' done'+(owed?' · '+owed+' meeting note'+(owed>1?'s':'')+' to add':''):'');
 }
 function renderTasks(force){
   const box=$('#lists'),a=document.activeElement;
@@ -274,8 +279,8 @@ function render(force){
 
 $('#addTask').addEventListener('submit',e=>{e.preventDefault();const i=$('#newTask'),v=i.value.trim();if(!v)return;i.value='';addTask({title:v,biz:$('#newBiz').value,date:view});});
 $('#addNote').addEventListener('submit',e=>{e.preventDefault();const b=$('#noteBody'),v=b.value.trim();if(!v)return;
-  const n={id:newId('n'),date:ymd(new Date()),type:$('#noteType').value,biz:$('#noteBiz').value,who:$('#noteWho').value.trim(),body:v,created:new Date().toISOString()};
-  b.value='';$('#noteWho').value='';notes.push(n);saveCache();render(true);send({action:'upsertNote',item:n});});
+  const n={id:newId('n'),date:noteFor||ymd(new Date()),type:$('#noteType').value,biz:$('#noteBiz').value,who:$('#noteWho').value.trim(),body:v,created:new Date().toISOString()};
+  b.value='';$('#noteWho').value='';noteFor=null;notes.push(n);saveCache();render(true);send({action:'upsertNote',item:n});});
 $('#setup').addEventListener('submit',async e=>{e.preventDefault();const url=$('#cfgUrl').value.trim(),key=$('#cfgKey').value,msg=$('#setupMsg');
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)){msg.textContent='That address should start with https://script.google.com/macros/s/ and end with /exec.';return;}
   const old=cfg;cfg={url:url,key:key};msg.textContent='Checking';
